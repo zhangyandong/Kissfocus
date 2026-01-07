@@ -10,6 +10,11 @@ struct KidPomodoroView: View {
 
     @AppStorage(KissfocusSettings.themeKey) private var themeID: String = AppTheme.candy.id
     @AppStorage(KissfocusSettings.selectedStickerKey) private var selectedStickerID: String = ""
+    @AppStorage(KissfocusSettings.notificationsEnabledKey) private var notificationsEnabled: Bool = false
+    @AppStorage(KissfocusSettings.starsTotalKey) private var starsTotal: Int = 0
+    @AppStorage(KissfocusSettings.focusMinutesKey) private var focusMinutes: Int = 10
+    @AppStorage(KissfocusSettings.shortBreakMinutesKey) private var shortBreakMinutes: Int = 3
+    @AppStorage(KissfocusSettings.longBreakMinutesKey) private var longBreakMinutes: Int = 10
 
     var body: some View {
         GeometryReader { proxy in
@@ -53,10 +58,25 @@ struct KidPomodoroView: View {
                     .padding(.horizontal, 24)
 
                     VStack(spacing: 12) {
+                        if !vm.phase.isFocus {
+                            Button {
+                                vm.skipBreakAndStartFocus()
+                            } label: {
+                                Text("开始专注")
+                                    .font(.system(size: 28, weight: .heavy, design: .rounded))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 18)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(PomodoroPhase.focus.tint)
+                            .padding(.horizontal, 28)
+                            .accessibilityLabel("开始专注")
+                        }
+
                         Button {
                             vm.startOrPause()
                         } label: {
-                            Text(vm.isRunning ? "暂停" : "开始")
+                            Text(primaryButtonTitle)
                                 .font(.system(size: 28, weight: .heavy, design: .rounded))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 18)
@@ -69,12 +89,18 @@ struct KidPomodoroView: View {
                             vm.resetCurrentPhase()
                         } label: {
                             Text("重新来")
-                                .font(.system(size: 20, weight: .bold, design: .rounded))
+                                .font(.system(size: 18, weight: .semibold, design: .rounded))
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
+                                .padding(.vertical, 12)
+                                .foregroundStyle(.secondary)
+                                .background(.white.opacity(0.06), in: Capsule())
+                                .overlay {
+                                    Capsule().strokeBorder(.white.opacity(0.10), lineWidth: 1)
+                                }
                         }
-                        .buttonStyle(.bordered)
-                        .tint(.primary)
+                        .buttonStyle(.plain)
+                        .disabled(vm.isRunning || !vm.didPauseForCurrentPhase)
+                        .opacity((vm.isRunning || !vm.didPauseForCurrentPhase) ? 0.30 : 0.85)
                         .padding(.horizontal, 28)
                     }
 
@@ -88,7 +114,6 @@ struct KidPomodoroView: View {
                 }
             }
         }
-        .ignoresSafeArea()
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
@@ -103,6 +128,18 @@ struct KidPomodoroView: View {
                 vm.handleAppBecameActive()
             }
         }
+        .onChange(of: notificationsEnabled) { _, _ in
+            vm.refreshScheduledNotification()
+        }
+        .onChange(of: focusMinutes) { _, _ in
+            vm.applyDurationSettingsChange()
+        }
+        .onChange(of: shortBreakMinutes) { _, _ in
+            vm.applyDurationSettingsChange()
+        }
+        .onChange(of: longBreakMinutes) { _, _ in
+            vm.applyDurationSettingsChange()
+        }
     }
 
     private var background: some View {
@@ -110,13 +147,14 @@ struct KidPomodoroView: View {
         let gradient = theme.baseGradient(phaseTint: vm.phase.tint)
         return gradient
         .overlay {
-            ThemeDecorationsView(theme: theme, accent: vm.phase.tint)
+            ThemeDecorationsView(theme: theme, accent: vm.phase.tint, accentKey: vm.phase.id)
         }
         .overlay {
             Rectangle()
                 .fill(.ultraThinMaterial)
                 .opacity(theme.overlayMaterialOpacity)
         }
+        .ignoresSafeArea()
     }
 
     private var topBar: some View {
@@ -124,7 +162,7 @@ struct KidPomodoroView: View {
             HStack(spacing: 8) {
                 Image(systemName: "star.fill")
                     .foregroundStyle(.yellow)
-                Text("\(vm.starsTotal)")
+                Text("\(starsTotal)")
                     .font(.system(size: 20, weight: .heavy, design: .rounded))
                     .monospacedDigit()
             }
@@ -249,6 +287,14 @@ struct KidPomodoroView: View {
             return "开始小休息"
         case .longBreak:
             return "开始大休息"
+        }
+    }
+
+    private var primaryButtonTitle: String {
+        if vm.phase.isFocus {
+            return vm.isRunning ? "暂停" : "开始"
+        } else {
+            return vm.isRunning ? "暂停休息" : "开始休息"
         }
     }
 

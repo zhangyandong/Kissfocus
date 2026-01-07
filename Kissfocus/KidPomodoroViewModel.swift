@@ -8,7 +8,7 @@ final class KidPomodoroViewModel: ObservableObject {
     @Published private(set) var remaining: TimeInterval = 0
     @Published private(set) var total: TimeInterval = 0
     @Published private(set) var roundInCycle: Int = 0
-    @Published private(set) var starsTotal: Int = 0
+    @Published private(set) var didPauseForCurrentPhase = false
 
     @Published var showPhaseComplete = false
     @Published var nextPhase: PomodoroPhase?
@@ -18,7 +18,6 @@ final class KidPomodoroViewModel: ObservableObject {
     private var endDate: Date?
 
     init() {
-        starsTotal = KissfocusSettings.starsTotal()
         resetForCurrentPhase()
     }
 
@@ -44,6 +43,7 @@ final class KidPomodoroViewModel: ObservableObject {
     func pause() {
         guard isRunning else { return }
         isRunning = false
+        didPauseForCurrentPhase = true
         stopTimer()
         tick()
         endDate = nil
@@ -63,6 +63,45 @@ final class KidPomodoroViewModel: ObservableObject {
         Task { await NotificationManager.cancelAll() }
     }
 
+    /// Apply updated duration settings immediately to the current phase.
+    /// Keeps elapsed time the same, and updates remaining/total accordingly.
+    func applyDurationSettingsChange() {
+        guard !showPhaseComplete else { return }
+        let settings = KissfocusSettings.current()
+        let newTotal = duration(for: phase, settings: settings)
+
+        // Preserve elapsed time across duration changes.
+        let elapsed = max(0, total - remaining)
+        total = newTotal
+        remaining = max(0, newTotal - elapsed)
+
+        if isRunning {
+            endDate = Date().addingTimeInterval(remaining)
+            scheduleNotificationIfNeeded()
+        }
+    }
+
+    /// Allow skipping the current break and immediately starting a focus session.
+    func skipBreakAndStartFocus() {
+        guard !phase.isFocus else { return }
+        let settings = KissfocusSettings.current()
+        Feedback.click(soundEnabled: settings.soundEnabled, hapticsEnabled: settings.hapticsEnabled)
+
+        // Stop current break countdown/notification.
+        isRunning = false
+        stopTimer()
+        endDate = nil
+        Task { await NotificationManager.cancelAll() }
+
+        // Jump to focus and start.
+        phase = .focus
+        showPhaseComplete = false
+        nextPhase = nil
+        newlyUnlockedSticker = nil
+        resetForCurrentPhase()
+        start()
+    }
+
     func continueAfterComplete() {
         guard showPhaseComplete else { return }
         phase = nextPhase ?? .focus
@@ -78,6 +117,14 @@ final class KidPomodoroViewModel: ObservableObject {
             if remaining <= 0 {
                 completePhase()
             }
+        }
+    }
+
+    func refreshScheduledNotification() {
+        if isRunning {
+            scheduleNotificationIfNeeded()
+        } else {
+            Task { await NotificationManager.cancelAll() }
         }
     }
 
@@ -110,6 +157,7 @@ final class KidPomodoroViewModel: ObservableObject {
         let settings = KissfocusSettings.current()
         total = duration(for: phase, settings: settings)
         remaining = total
+        didPauseForCurrentPhase = false
     }
 
     private func duration(for phase: PomodoroPhase, settings: KissfocusSettings) -> TimeInterval {
@@ -135,9 +183,10 @@ final class KidPomodoroViewModel: ObservableObject {
 
         if phase.isFocus {
             roundInCycle += 1
-            starsTotal += 1
-            KissfocusSettings.setStarsTotal(starsTotal)
-            newlyUnlockedSticker = StickerStore.unlockIfNeeded(totalStars: starsTotal, themeID: settings.themeID)
+            var stars = KissfocusSettings.starsTotal()
+            stars += 1
+            KissfocusSettings.setStarsTotal(stars)
+            newlyUnlockedSticker = StickerStore.unlockIfNeeded(totalStars: stars, themeID: settings.themeID)
         }
 
         nextPhase = computeNextPhase(settings: settings)
@@ -147,7 +196,12 @@ final class KidPomodoroViewModel: ObservableObject {
 
     private func scheduleNotificationIfNeeded() {
         let settings = KissfocusSettings.current()
-        guard settings.notificationsEnabled, let endDate else { return }
+        guard let endDate else { return }
+
+        guard settings.notificationsEnabled else {
+            Task { await NotificationManager.cancelAll() }
+            return
+        }
 
         let title = "Kissfocus"
         let body = "\(phase.title)结束啦！"

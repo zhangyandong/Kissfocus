@@ -3,7 +3,9 @@ import SwiftUI
 struct ThemeDecorationsView: View {
     let theme: AppTheme
     let accent: Color
+    let accentKey: String
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var animate = false
 
     var body: some View {
@@ -17,9 +19,29 @@ struct ThemeDecorationsView: View {
                 forest(proxy: proxy)
             }
         }
-        .onAppear { animate = true }
+        .onAppear { restartAnimation() }
+        .onChange(of: scenePhase) { _, newValue in
+            if newValue == .active {
+                restartAnimation()
+            }
+        }
+        .onChange(of: theme) { _, _ in
+            restartAnimation()
+        }
+        .onChange(of: accentKey) { _, _ in
+            restartAnimation()
+        }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private func restartAnimation() {
+        // SwiftUI's repeatForever animations can get paused/removed across lifecycle transitions
+        // (e.g. backgrounding). If `animate` stays true, they may not restart. Force a retrigger.
+        animate = false
+        DispatchQueue.main.async {
+            animate = true
+        }
     }
 
     private func candy(proxy: GeometryProxy) -> some View {

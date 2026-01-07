@@ -18,7 +18,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .candy: return "sparkles"
-        case .space: return "rocket.fill"
+        case .space: return "paperplane.fill"
         case .forest: return "leaf.fill"
         }
     }
@@ -69,7 +69,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
     var mascotSymbol: String {
         switch self {
         case .candy: return "face.smiling.fill"
-        case .space: return "sparkle"
+        case .space: return "sparkles"
         case .forest: return "ladybug.fill"
         }
     }
