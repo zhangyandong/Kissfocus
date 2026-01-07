@@ -1,0 +1,29 @@
+# Xcode / Swift
+DerivedData/
+build/
+*.xcuserstate
+
+# User-specific Xcode settings
+*.xcuserdata/
+xcuserdata/
+
+# SwiftPM
+.build/
+Packages/
+Package.resolved
+
+# CocoaPods
+Pods/
+
+# Carthage
+Carthage/Build/
+
+# fastlane
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots
+fastlane/test_output
+
+# Misc
+.DS_Store
+
