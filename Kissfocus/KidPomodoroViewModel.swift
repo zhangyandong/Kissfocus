@@ -128,6 +128,16 @@ final class KidPomodoroViewModel: ObservableObject {
         }
     }
 
+    /// Update current phase duration for this run only.
+    /// Allowed only before the phase has ever started (i.e. not running, not paused, not showing completion overlay).
+    func setCurrentPhaseDuration(minutes: Int) {
+        guard !isRunning, !didPauseForCurrentPhase, !showPhaseComplete else { return }
+        let clamped = max(1, minutes)
+        total = TimeInterval(clamped * 60)
+        remaining = total
+        endDate = nil
+    }
+
     // MARK: - Internal
 
     private func startTimer() {

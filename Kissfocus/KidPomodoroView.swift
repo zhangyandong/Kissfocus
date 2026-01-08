@@ -20,6 +20,7 @@ struct KidPomodoroView: View {
         GeometryReader { proxy in
             let minSide = min(proxy.size.width, proxy.size.height)
             let ringSize = max(260, min(380, minSide * 0.52))
+            let contentLift = max(30, min(42, minSide * 0.045))
 
             ZStack {
                 background
@@ -31,78 +32,151 @@ struct KidPomodoroView: View {
 
                     Spacer(minLength: 0)
 
-                    ZStack {
-                        ProgressRingView(progress: vm.progress, tint: vm.phase.tint)
-                            .frame(width: ringSize, height: ringSize)
+                    VStack(spacing: 0) {
+                        ZStack {
+                            ProgressRingView(progress: vm.progress, tint: vm.phase.tint)
+                                .frame(width: ringSize, height: ringSize)
 
-                        mascotBadge
-                            .offset(x: ringSize * 0.28, y: -ringSize * 0.28)
-
-                        VStack(spacing: 10) {
-                            Label(vm.phase.title, systemImage: vm.phase.systemImage)
-                                .font(.system(size: 26, weight: .heavy, design: .rounded))
-                                .foregroundStyle(.primary)
-
-                            Text(vm.remaining.kiss_mmss)
-                                .font(.system(size: 74, weight: .black, design: .rounded))
-                                .monospacedDigit()
-                                .minimumScaleFactor(0.65)
-                                .lineLimit(1)
-
-                            Text(vm.phase.isFocus ? "一起加油！" : "放松一下～")
-                                .font(.system(size: 20, weight: .semibold, design: .rounded))
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 18)
-                    }
-                    .padding(.horizontal, 24)
-
-                    VStack(spacing: 12) {
-                        if !vm.phase.isFocus {
-                            Button {
-                                vm.skipBreakAndStartFocus()
-                            } label: {
-                                Text("开始专注")
-                                    .font(.system(size: 28, weight: .heavy, design: .rounded))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 18)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(PomodoroPhase.focus.tint)
-                            .padding(.horizontal, 28)
-                            .accessibilityLabel("开始专注")
-                        }
-
-                        Button {
-                            vm.startOrPause()
-                        } label: {
-                            Text(primaryButtonTitle)
-                                .font(.system(size: 28, weight: .heavy, design: .rounded))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 18)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(vm.phase.tint)
-                        .padding(.horizontal, 28)
-
-                        Button {
-                            vm.resetCurrentPhase()
-                        } label: {
-                            Text("重新来")
-                                .font(.system(size: 18, weight: .semibold, design: .rounded))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .foregroundStyle(.secondary)
-                                .background(.white.opacity(0.06), in: Capsule())
+                            Circle()
+                                .fill(.ultraThinMaterial)
+                                .opacity(0.28)
+                                .frame(width: ringSize * 0.78, height: ringSize * 0.78)
                                 .overlay {
-                                    Capsule().strokeBorder(.white.opacity(0.10), lineWidth: 1)
+                                    Circle()
+                                        .strokeBorder(.white.opacity(0.10), lineWidth: 1)
                                 }
+
+                            mascotBadge
+                                .offset(x: ringSize * 0.28, y: -ringSize * 0.28)
+
+                            VStack(spacing: 0) {
+                                if canEditDuration {
+                                    // Before starting: title + time near top, ruler at bottom.
+                                    VStack(spacing: 0) {
+                                        Label(vm.phase.title, systemImage: vm.phase.systemImage)
+                                            .font(.system(size: 18, weight: .heavy, design: .rounded))
+                                            .foregroundStyle(.primary)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 8)
+                                            .background(.ultraThinMaterial, in: Capsule())
+                                            .overlay {
+                                                Capsule().strokeBorder(.white.opacity(0.10), lineWidth: 1)
+                                            }
+                                            .padding(.top, 2)
+
+                                        Text(vm.remaining.kiss_mmss)
+                                            .font(.system(size: 72, weight: .black, design: .rounded))
+                                            .monospacedDigit()
+                                            .minimumScaleFactor(0.65)
+                                            .lineLimit(1)
+                                            .padding(.top, 10)
+                                            .accessibilityLabel("剩余时间 \(vm.remaining.kiss_mmss)")
+                                            .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 6)
+
+                                        Spacer(minLength: 0)
+
+                                        DurationRulerScrubber(
+                                            minutes: currentTotalMinutes,
+                                            range: 1...maxEditableMinutes,
+                                            tint: vm.phase.tint,
+                                            enabled: canEditDuration
+                                        ) { newMinutes in
+                                            vm.setCurrentPhaseDuration(minutes: newMinutes)
+                                        }
+                                        .frame(maxWidth: ringSize * 0.72)
+                                        .padding(.bottom, 10)
+                                    }
+                                } else {
+                                    // Running/paused: keep title + time vertically centered.
+                                    VStack(spacing: 0) {
+                                        Spacer(minLength: 0)
+
+                                        Label(vm.phase.title, systemImage: vm.phase.systemImage)
+                                            .font(.system(size: 18, weight: .heavy, design: .rounded))
+                                            .foregroundStyle(.primary)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 8)
+                                            .background(.ultraThinMaterial, in: Capsule())
+                                            .overlay {
+                                                Capsule().strokeBorder(.white.opacity(0.10), lineWidth: 1)
+                                            }
+
+                                        Text(vm.remaining.kiss_mmss)
+                                            .font(.system(size: 72, weight: .black, design: .rounded))
+                                            .monospacedDigit()
+                                            .minimumScaleFactor(0.65)
+                                            .lineLimit(1)
+                                            .padding(.top, 10)
+                                            .accessibilityLabel("剩余时间 \(vm.remaining.kiss_mmss)")
+                                            .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 6)
+
+                                        Spacer(minLength: 0)
+                                    }
+                                }
+                            }
+                            .frame(height: ringSize * 0.62)
+                            .padding(.horizontal, 18)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(vm.isRunning || !vm.didPauseForCurrentPhase)
-                        .opacity((vm.isRunning || !vm.didPauseForCurrentPhase) ? 0.30 : 0.85)
-                        .padding(.horizontal, 28)
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 32)
+
+                        VStack(spacing: 12) {
+                            if !vm.phase.isFocus {
+                                Button {
+                                    vm.skipBreakAndStartFocus()
+                                } label: {
+                                    Text("开始专注")
+                                        .font(.system(size: 28, weight: .heavy, design: .rounded))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 18)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(PomodoroPhase.focus.tint)
+                                .padding(.horizontal, 28)
+                                .accessibilityLabel("开始专注")
+                                .shadow(color: .black.opacity(0.22), radius: 14, x: 0, y: 8)
+                            }
+
+                            ZStack {
+                                if !vm.isRunning {
+                                    Button {
+                                        vm.startOrPause()
+                                    } label: {
+                                        Text(startButtonTitle)
+                                            .font(.system(size: 28, weight: .heavy, design: .rounded))
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 18)
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(vm.phase.tint)
+                                    .shadow(color: .black.opacity(0.24), radius: 16, x: 0, y: 10)
+                                } else {
+                                    Button {
+                                        vm.startOrPause()
+                                    } label: {
+                                        HStack(spacing: 8) {
+                                            Image(systemName: "pause.fill")
+                                                .font(.system(size: 14, weight: .black))
+                                            Text(pauseButtonTitle)
+                                                .font(.system(size: 16, weight: .semibold, design: .rounded))
+                                        }
+                                        .padding(.vertical, 10)
+                                        .padding(.horizontal, 18)
+                                        .background(.white.opacity(0.06), in: Capsule())
+                                        .overlay {
+                                            Capsule().strokeBorder(.white.opacity(0.10), lineWidth: 1)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(pauseButtonTitle)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 72) // keep layout stable across start/pause to avoid jumping
+                            .padding(.horizontal, 28)
+                        }
                     }
+                    .offset(y: -contentLift)
 
                     Spacer(minLength: 0)
                 }
@@ -111,6 +185,16 @@ struct KidPomodoroView: View {
                 if vm.showPhaseComplete {
                     phaseCompleteOverlay
                         .transition(.opacity)
+                }
+
+                if shouldShowSlideToReset {
+                    SlideToResetControl(title: "滑动重新来", enabled: true) {
+                        vm.resetCurrentPhase()
+                    }
+                    .frame(maxWidth: 320)
+                    .padding(.bottom, 22)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
             }
         }
@@ -290,12 +374,16 @@ struct KidPomodoroView: View {
         }
     }
 
-    private var primaryButtonTitle: String {
+    private var startButtonTitle: String {
         if vm.phase.isFocus {
-            return vm.isRunning ? "暂停" : "开始"
+            return vm.didPauseForCurrentPhase ? "继续" : "开始"
         } else {
-            return vm.isRunning ? "暂停休息" : "开始休息"
+            return vm.didPauseForCurrentPhase ? "继续休息" : "开始休息"
         }
+    }
+
+    private var pauseButtonTitle: String {
+        vm.phase.isFocus ? "暂停" : "暂停休息"
     }
 
     private var mascotBadge: some View {
@@ -313,6 +401,27 @@ struct KidPomodoroView: View {
             }
             .shadow(color: .black.opacity(0.22), radius: 12, x: 0, y: 6)
             .accessibilityHidden(true)
+    }
+
+    private var canEditDuration: Bool {
+        !vm.isRunning && !vm.didPauseForCurrentPhase && !vm.showPhaseComplete
+    }
+
+    private var shouldShowSlideToReset: Bool {
+        !vm.isRunning && vm.didPauseForCurrentPhase && !vm.showPhaseComplete
+    }
+
+    private var currentTotalMinutes: Int {
+        max(1, Int((vm.total / 60).rounded()))
+    }
+
+    private var maxEditableMinutes: Int {
+        switch vm.phase {
+        case .focus, .longBreak:
+            return 60
+        case .shortBreak:
+            return 30
+        }
     }
 }
 
