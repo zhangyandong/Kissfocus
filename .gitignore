@@ -6,6 +6,7 @@ build/
 # User-specific Xcode settings
 *.xcuserdata/
 xcuserdata/
+Kissfocus.xcodeproj/xcuserdata/
 
 # SwiftPM
 .build/
