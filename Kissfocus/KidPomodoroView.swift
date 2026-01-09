@@ -7,11 +7,19 @@ struct KidPomodoroView: View {
     @State private var showSettings = false
     @State private var showTasks = false
     @State private var showStickers = false
+    @State private var showPresetDialog = false
+    @State private var pendingPresetTitle: String = ""
+    @State private var pendingPresetDurations: PomodoroDurations = .normal
+    @State private var showTaskPicker = false
+    @State private var showStats = false
 
     @AppStorage(KissfocusSettings.themeKey) private var themeID: String = AppTheme.candy.id
     @AppStorage(KissfocusSettings.selectedStickerKey) private var selectedStickerID: String = ""
     @AppStorage(KissfocusSettings.notificationsEnabledKey) private var notificationsEnabled: Bool = false
     @AppStorage(KissfocusSettings.starsTotalKey) private var starsTotal: Int = 0
+    @AppStorage(KissfocusSettings.dailyGoalStarsKey) private var dailyGoalStars: Int = 5
+    @AppStorage(KissfocusSettings.dailyGoalRoundsKey) private var dailyGoalRounds: Int = 4
+    @AppStorage(KissfocusSettings.selectedTaskIDKey) private var selectedTaskID: String = ""
     @AppStorage(KissfocusSettings.focusMinutesKey) private var focusMinutes: Int = 10
     @AppStorage(KissfocusSettings.shortBreakMinutesKey) private var shortBreakMinutes: Int = 3
     @AppStorage(KissfocusSettings.longBreakMinutesKey) private var longBreakMinutes: Int = 10
@@ -29,6 +37,9 @@ struct KidPomodoroView: View {
                     topBar
                         .padding(.horizontal, 20)
                         .padding(.top, 10)
+
+                    presetBar
+                        .padding(.horizontal, 20)
 
                     Spacer(minLength: 0)
 
@@ -207,6 +218,12 @@ struct KidPomodoroView: View {
         .sheet(isPresented: $showStickers) {
             StickerBookView()
         }
+        .sheet(isPresented: $showTaskPicker) {
+            TaskPickerView()
+        }
+        .sheet(isPresented: $showStats) {
+            StatsView()
+        }
         .onChange(of: scenePhase) { _, newValue in
             if newValue == .active {
                 vm.handleAppBecameActive()
@@ -223,6 +240,17 @@ struct KidPomodoroView: View {
         }
         .onChange(of: longBreakMinutes) { _, _ in
             vm.applyDurationSettingsChange()
+        }
+        .confirmationDialog("应用预设：\(pendingPresetTitle)", isPresented: $showPresetDialog, titleVisibility: .visible) {
+            Button("应用到本轮") {
+                vm.applyPresetDurations(pendingPresetDurations, mode: .currentRun)
+            }
+            Button("应用到下轮") {
+                vm.applyPresetDurations(pendingPresetDurations, mode: .nextRun)
+            }
+            Button("取消", role: .cancel) { }
+        } message: {
+            Text("你想把时长改到本轮（马上生效），还是下轮（下一次进入阶段时生效）？")
         }
     }
 
@@ -242,19 +270,43 @@ struct KidPomodoroView: View {
     }
 
     private var topBar: some View {
-        HStack(spacing: 12) {
+        let today = FocusHistoryStore.todaySummary()
+        let streak = FocusHistoryStore.currentStreak()
+        return HStack(spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "star.fill")
                     .foregroundStyle(.yellow)
-                Text("\(starsTotal)")
-                    .font(.system(size: 20, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(starsTotal)")
+                        .font(.system(size: 20, weight: .heavy, design: .rounded))
+                        .monospacedDigit()
+                    Text("今日 \(today.starsEarned)/\(dailyGoalStars) ⭐︎ · \(today.focusRounds)/\(dailyGoalRounds) 轮 · 连胜 \(streak) 天")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
             }
             .padding(.vertical, 10)
             .padding(.horizontal, 14)
             .background(.ultraThinMaterial, in: Capsule())
 
             Spacer()
+
+            Button {
+                showStats = true
+            } label: {
+                Image(systemName: "chart.bar.fill")
+                    .font(.system(size: 20, weight: .black))
+                    .foregroundStyle(.primary)
+                    .padding(12)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay {
+                        Circle().strokeBorder(.white.opacity(0.08), lineWidth: 1)
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("统计")
 
             Button {
                 showTasks = true
@@ -301,6 +353,71 @@ struct KidPomodoroView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("设置")
         }
+    }
+
+    private var presetBar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                presetButton(title: "轻松", durations: .easy)
+                presetButton(title: "默认", durations: .normal)
+                presetButton(title: "挑战", durations: .challenge)
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(.white.opacity(0.08), lineWidth: 1)
+            }
+
+            Spacer()
+
+            Button {
+                guard canEditDuration else { return }
+                showTaskPicker = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "checklist")
+                        .font(.system(size: 14, weight: .black))
+                    Text(selectedTaskTitle)
+                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                .padding(.vertical, 8)
+                .padding(.horizontal, 12)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(.white.opacity(0.08), lineWidth: 1)
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(!canEditDuration)
+        }
+        .opacity(canEditDuration ? 1.0 : 0.35)
+    }
+
+    private var selectedTaskTitle: String {
+        guard !selectedTaskID.isEmpty else { return "选任务" }
+        let tasks = TasksStore.loadTasks()
+        return tasks.first(where: { $0.id == selectedTaskID })?.title ?? "选任务"
+    }
+
+    private func presetButton(title: String, durations: PomodoroDurations) -> some View {
+        Button {
+            guard canEditDuration else { return }
+            pendingPresetTitle = title
+            pendingPresetDurations = durations
+            showPresetDialog = true
+        } label: {
+            Text(title)
+                .font(.system(size: 14, weight: .heavy, design: .rounded))
+                .padding(.vertical, 6)
+                .padding(.horizontal, 10)
+                .background(.white.opacity(0.06), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canEditDuration)
+        .accessibilityLabel("预设 \(title)")
     }
 
     private var phaseCompleteOverlay: some View {

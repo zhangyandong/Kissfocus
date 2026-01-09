@@ -12,6 +12,8 @@ struct SettingsView: View {
     @AppStorage(KissfocusSettings.notificationsEnabledKey) private var notificationsEnabled: Bool = false
     @AppStorage(KissfocusSettings.themeKey) private var themeID: String = AppTheme.candy.id
     @AppStorage(KissfocusSettings.starsTotalKey) private var starsTotal: Int = 0
+    @AppStorage(KissfocusSettings.dailyGoalStarsKey) private var dailyGoalStars: Int = 5
+    @AppStorage(KissfocusSettings.dailyGoalRoundsKey) private var dailyGoalRounds: Int = 4
 
     @State private var showStickerBook = false
     @State private var notificationsDeniedAlert = false
@@ -85,6 +87,11 @@ struct SettingsView: View {
                     } label: {
                         Text("清空星星")
                     }
+                }
+
+                Section("今日目标") {
+                    Stepper("目标星星：\(dailyGoalStars)", value: $dailyGoalStars, in: 1...50, step: 1)
+                    Stepper("目标轮次：\(dailyGoalRounds)", value: $dailyGoalRounds, in: 1...20, step: 1)
                 }
             }
             .navigationTitle("设置")

@@ -1,5 +1,8 @@
 import Foundation
 import Combine
+#if canImport(ActivityKit)
+import ActivityKit
+#endif
 
 @MainActor
 final class KidPomodoroViewModel: ObservableObject {
@@ -16,6 +19,12 @@ final class KidPomodoroViewModel: ObservableObject {
 
     private var timer: Timer?
     private var endDate: Date?
+    private var activeDurationsOverride: PomodoroDurations?
+    private var pendingDurationsOverride: PomodoroDurations?
+#if canImport(ActivityKit)
+    private var liveActivity: Activity<PomodoroActivityAttributes>?
+#endif
+    private var lastSharedUpdateSecond: Int = -1
 
     init() {
         resetForCurrentPhase()
@@ -37,6 +46,8 @@ final class KidPomodoroViewModel: ObservableObject {
         isRunning = true
         endDate = Date().addingTimeInterval(remaining)
         startTimer()
+        startOrUpdateLiveActivity()
+        syncSharedTimerState(force: true)
         scheduleNotificationIfNeeded()
     }
 
@@ -47,6 +58,8 @@ final class KidPomodoroViewModel: ObservableObject {
         stopTimer()
         tick()
         endDate = nil
+        endLiveActivity()
+        syncSharedTimerState(force: true)
         Task { await NotificationManager.cancelAll() }
     }
 
@@ -56,7 +69,9 @@ final class KidPomodoroViewModel: ObservableObject {
         isRunning = false
         stopTimer()
         endDate = nil
+        endLiveActivity()
         resetForCurrentPhase()
+        syncSharedTimerState(force: true)
         showPhaseComplete = false
         nextPhase = nil
         newlyUnlockedSticker = nil
@@ -104,11 +119,16 @@ final class KidPomodoroViewModel: ObservableObject {
 
     func continueAfterComplete() {
         guard showPhaseComplete else { return }
+        if let pendingDurationsOverride {
+            activeDurationsOverride = pendingDurationsOverride
+            self.pendingDurationsOverride = nil
+        }
         phase = nextPhase ?? .focus
         showPhaseComplete = false
         nextPhase = nil
         newlyUnlockedSticker = nil
         resetForCurrentPhase()
+        syncSharedTimerState(force: true)
     }
 
     func handleAppBecameActive() {
@@ -138,6 +158,28 @@ final class KidPomodoroViewModel: ObservableObject {
         endDate = nil
     }
 
+    enum PresetApplyMode {
+        case currentRun
+        case nextRun
+    }
+
+    /// Apply a preset of durations to this session.
+    /// - currentRun: applies immediately (and to subsequent phases in this session). Requires "not started yet" state.
+    /// - nextRun: applies after the current phase completes.
+    func applyPresetDurations(_ durations: PomodoroDurations, mode: PresetApplyMode) {
+        switch mode {
+        case .currentRun:
+            // Match the "before start only" editing rule.
+            guard !isRunning, !didPauseForCurrentPhase, !showPhaseComplete else { return }
+            activeDurationsOverride = durations
+            pendingDurationsOverride = nil
+            resetForCurrentPhase()
+        case .nextRun:
+            guard !showPhaseComplete else { return }
+            pendingDurationsOverride = durations
+        }
+    }
+
     // MARK: - Internal
 
     private func startTimer() {
@@ -161,7 +203,71 @@ final class KidPomodoroViewModel: ObservableObject {
     private func tick() {
         guard let endDate else { return }
         remaining = max(0, endDate.timeIntervalSinceNow.rounded(.down))
+        syncSharedTimerState(force: false)
+#if canImport(ActivityKit)
+        if isRunning {
+            Task { await updateLiveActivity() }
+        }
+#endif
     }
+
+    private func syncSharedTimerState(force: Bool) {
+        // Throttle to ~1Hz while running to reduce writes.
+        let sec = Int(Date().timeIntervalSince1970)
+        if !force, sec == lastSharedUpdateSecond { return }
+        lastSharedUpdateSecond = sec
+
+        let state = SharedTimerState(
+            phaseID: phase.id,
+            phaseTitle: phase.title,
+            phaseSystemImage: phase.systemImage,
+            isRunning: isRunning,
+            endDate: endDate,
+            remainingSeconds: Int(remaining),
+            updatedAt: Date()
+        )
+        SharedTimerStore.save(state)
+    }
+
+#if canImport(ActivityKit)
+    private func startOrUpdateLiveActivity() {
+        // Start a new live activity when timer starts.
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let attr = PomodoroActivityAttributes(id: "pomodoro")
+        let content = PomodoroActivityAttributes.ContentState(
+            phaseTitle: phase.title,
+            phaseSystemImage: phase.systemImage,
+            endDate: endDate,
+            remainingSeconds: Int(remaining),
+            isRunning: isRunning
+        )
+        do {
+            liveActivity = try Activity.request(attributes: attr, contentState: content)
+        } catch {
+            // ignore
+        }
+    }
+
+    private func updateLiveActivity() async {
+        guard let liveActivity else { return }
+        let content = PomodoroActivityAttributes.ContentState(
+            phaseTitle: phase.title,
+            phaseSystemImage: phase.systemImage,
+            endDate: endDate,
+            remainingSeconds: Int(remaining),
+            isRunning: isRunning
+        )
+        await liveActivity.update(using: content)
+    }
+
+    private func endLiveActivity() {
+        guard let liveActivity else { return }
+        Task {
+            await liveActivity.end(dismissalPolicy: .immediate)
+        }
+        self.liveActivity = nil
+    }
+#endif
 
     private func resetForCurrentPhase() {
         let settings = KissfocusSettings.current()
@@ -174,11 +280,11 @@ final class KidPomodoroViewModel: ObservableObject {
         let minutes: Int
         switch phase {
         case .focus:
-            minutes = settings.focusMinutes
+            minutes = activeDurationsOverride?.focusMinutes ?? settings.focusMinutes
         case .shortBreak:
-            minutes = settings.shortBreakMinutes
+            minutes = activeDurationsOverride?.shortBreakMinutes ?? settings.shortBreakMinutes
         case .longBreak:
-            minutes = settings.longBreakMinutes
+            minutes = activeDurationsOverride?.longBreakMinutes ?? settings.longBreakMinutes
         }
         return TimeInterval(minutes * 60)
     }
@@ -189,6 +295,8 @@ final class KidPomodoroViewModel: ObservableObject {
         stopTimer()
         endDate = nil
         remaining = 0
+        endLiveActivity()
+        syncSharedTimerState(force: true)
         Task { await NotificationManager.cancelAll() }
 
         if phase.isFocus {
@@ -197,6 +305,24 @@ final class KidPomodoroViewModel: ObservableObject {
             stars += 1
             KissfocusSettings.setStarsTotal(stars)
             newlyUnlockedSticker = StickerStore.unlockIfNeeded(totalStars: stars, themeID: settings.themeID)
+
+            let selectedTaskID = UserDefaults.standard.object(forKey: KissfocusSettings.selectedTaskIDKey) as? String ?? ""
+            if !selectedTaskID.isEmpty {
+                TasksStore.incrementFocusCount(taskID: selectedTaskID)
+            }
+
+            FocusHistoryStore.append(
+                FocusEvent(
+                    kind: .focusComplete,
+                    minutes: max(1, Int((total / 60).rounded())),
+                    starsAdded: 1,
+                    taskID: selectedTaskID.isEmpty ? nil : selectedTaskID
+                )
+            )
+
+            if let s = newlyUnlockedSticker {
+                FocusHistoryStore.append(FocusEvent(kind: .stickerUnlocked, stickerID: s.id))
+            }
         }
 
         nextPhase = computeNextPhase(settings: settings)

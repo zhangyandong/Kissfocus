@@ -42,6 +42,23 @@ enum StickerStore {
 
         return newlyUnlocked
     }
+
+    /// Spend stars to unlock a sticker immediately. Returns true if purchased.
+    static func purchaseSticker(id: String, costStars: Int, userDefaults: UserDefaults = .standard) -> Bool {
+        guard costStars > 0 else { return false }
+        guard StickerCatalog.by(id: id) != nil else { return false }
+
+        var unlocked = unlockedIDs(userDefaults: userDefaults)
+        guard !unlocked.contains(id) else { return false }
+
+        let currentStars = KissfocusSettings.starsTotal(userDefaults: userDefaults)
+        guard currentStars >= costStars else { return false }
+
+        KissfocusSettings.setStarsTotal(currentStars - costStars, userDefaults: userDefaults)
+        unlocked.insert(id)
+        setUnlockedIDs(unlocked, userDefaults: userDefaults)
+        return true
+    }
 }
 
 
